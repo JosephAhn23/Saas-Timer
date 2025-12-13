@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SAAS Project Hours - 3 hrs Minimum </title>
+  <title>Doctor App</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 
@@ -11,10 +11,10 @@
 
   <div class="w-full max-w-md bg-white p-6 rounded-xl shadow space-y-4">
 
-    <h1 class="text-xl font-bold text-center">SAAS Project Hours - 3 hrs Minimum</h1>
+    <h1 class="text-xl font-bold text-center">Doctor App</h1>
 
     <button id="newCsv" class="w-full bg-black text-white py-2 rounded">
-      Create New CSV
+      Create New Log
     </button>
 
     <label class="block text-center underline cursor-pointer">
@@ -22,17 +22,31 @@
       <input id="importCsv" type="file" accept=".csv" class="hidden" />
     </label>
 
+    <!-- TIMER -->
     <div id="timer" class="text-center text-3xl font-mono">
       00:00:00
     </div>
 
     <div class="flex gap-2">
       <button id="start" class="flex-1 bg-indigo-600 text-white py-2 rounded">
-        START
+        START FAST
       </button>
       <button id="stop" class="flex-1 border py-2 rounded">
-        STOP
+        END FAST
       </button>
+    </div>
+
+    <!-- INPUTS -->
+    <div class="grid grid-cols-2 gap-2">
+      <input id="calories" type="number" placeholder="Calories (kcal)" class="border p-2 rounded">
+      <input id="protein" type="number" placeholder="Protein (g)" class="border p-2 rounded">
+    </div>
+
+    <!-- TRAINING -->
+    <div class="flex justify-between text-sm">
+      <label><input type="checkbox" id="swim"> Swim</label>
+      <label><input type="checkbox" id="gym"> Gym</label>
+      <label><input type="checkbox" id="home"> Dumbbells</label>
     </div>
 
     <div id="status" class="text-center text-sm text-slate-500">
@@ -41,7 +55,149 @@
 
   </div>
 
-  <!-- IMPORTANT: script at bottom -->
-  <script src="universe.js"></script>
+<script>
+// ===== STATE =====
+let rows = [];
+let startTime = null;
+let interval = null;
+
+const headers = [
+  "date",
+  "fast_duration_hr",
+  "calories_kcal",
+  "protein_g",
+  "swim",
+  "gym",
+  "home_dumbbells",
+  "daily_score"
+];
+
+// ===== ELEMENTS =====
+const timerEl = document.getElementById("timer");
+const statusEl = document.getElementById("status");
+const caloriesEl = document.getElementById("calories");
+const proteinEl = document.getElementById("protein");
+const swimEl = document.getElementById("swim");
+const gymEl = document.getElementById("gym");
+const homeEl = document.getElementById("home");
+
+// ===== HELPERS =====
+const pad = n => String(n).padStart(2, "0");
+const format = sec =>
+  `${pad(Math.floor(sec / 3600))}:${pad(Math.floor((sec % 3600) / 60))}:${pad(sec % 60)}`;
+
+function downloadCSV(csv) {
+  const a = document.createElement("a");
+  a.href = "data:text/csv;charset=utf-8," + encodeURIComponent(csv);
+  a.download = "fasting_tracker.csv";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+// ===== CREATE CSV =====
+document.getElementById("newCsv").onclick = () => {
+  rows = [];
+  downloadCSV(headers.join(",") + "\n");
+  statusEl.textContent = "New fasting log created";
+};
+
+// ===== IMPORT CSV =====
+document.getElementById("importCsv").onchange = e => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    const lines = reader.result.trim().split("\n");
+    rows = lines.slice(1).map(l => {
+      const v = l.split(",");
+      return Object.fromEntries(headers.map((h,i)=>[h,v[i]]));
+    });
+    statusEl.textContent = `CSV loaded (${rows.length} days)`;
+  };
+  reader.readAsText(file);
+};
+
+// ===== TIMER =====
+document.getElementById("start").onclick = () => {
+  if (interval) return;
+  startTime = Date.now();
+  interval = setInterval(() => {
+    const sec = Math.floor((Date.now() - startTime) / 1000);
+    timerEl.textContent = format(sec);
+  }, 1000);
+};
+
+document.getElementById("stop").onclick = () => {
+  if (!interval) return;
+
+  clearInterval(interval);
+  interval = null;
+
+  const end = Date.now();
+  const fastHours = ((end - startTime) / 3600000).toFixed(2);
+
+  // ===== DAILY SCORE MODEL =====
+  // ===== DAILY SCORE MODEL (FULL) =====
+
+// training
+const trainingScore =
+  (gymEl.checked ? 0.026 : 0) +
+  (swimEl.checked ? 0.025 : 0) +
+  (homeEl.checked ? 0.018 : 0);
+
+// fasting (16h target)
+const fastingScore = Math.min(fastHours / 16, 1) * 0.020;
+
+// protein (140g target for you)
+const protein = Number(proteinEl.value) || 0;
+const proteinScore = Math.min(protein / 140, 1) * 0.020;
+
+// calories (2200 kcal target)
+const calories = Number(caloriesEl.value) || 0;
+const calorieScore =
+  calories <= 2200
+    ? 0.020
+    : Math.max(0, 0.020 - (calories - 2200) / 1000);
+
+// total
+const score = (
+  trainingScore +
+  fastingScore +
+  proteinScore +
+  calorieScore
+);
+
+
+  rows.push({
+    date: new Date().toISOString().slice(0,10),
+    fast_duration_hr: fastHours,
+    calories_kcal: caloriesEl.value || 0,
+    protein_g: proteinEl.value || 0,
+    swim: swimEl.checked ? 1 : 0,
+    gym: gymEl.checked ? 1 : 0,
+    home_dumbbells: homeEl.checked ? 1 : 0,
+    daily_score: score.toFixed(3)
+  });
+
+  const csv = [
+    headers.join(","),
+    ...rows.map(r => headers.map(h => r[h]).join(","))
+  ].join("\n");
+
+  downloadCSV(csv);
+
+  // RESET UI
+  timerEl.textContent = "00:00:00";
+  caloriesEl.value = "";
+  proteinEl.value = "";
+  swimEl.checked = gymEl.checked = homeEl.checked = false;
+  startTime = null;
+
+  statusEl.textContent = "Day logged & CSV downloaded";
+};
+</script>
+
 </body>
 </html>
